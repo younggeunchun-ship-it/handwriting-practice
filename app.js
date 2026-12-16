@@ -270,7 +270,19 @@
       }
     }
     gx.restore();
-    drawGlyphs(gx, (r) => ROWS[r].alpha, TPL);
+    // Draw each row solid on an offscreen layer, then composite with alpha,
+    // so overlapping glyph parts (e.g. joined cursive letters) don't darken.
+    const layer = document.createElement('canvas');
+    layer.width = cvG.width; layer.height = cvG.height;
+    const lx = layer.getContext('2d');
+    ROWS.forEach((row, r) => {
+      if (row.alpha <= 0) return;
+      lx.setTransform(1, 0, 0, 1, 0, 0); lx.clearRect(0, 0, layer.width, layer.height);
+      lx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawGlyphs(lx, (gr) => (gr === r ? 1 : 0), TPL);
+      gx.save(); gx.setTransform(1, 0, 0, 1, 0, 0); gx.globalAlpha = row.alpha;
+      gx.drawImage(layer, 0, 0); gx.restore();
+    });
   }
 
   const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
@@ -460,7 +472,10 @@
 
     let tip;
     const written = L.units.filter((u) => u.score !== null && !u.empty);
-    if (L.type === 'box' && written.length > 1) {
+    const blanks = L.units.filter((u, _i) => u.empty && rowScores[u.row] != null);
+    if (L.type === 'box' && blanks.length) {
+      tip = `아직 쓰지 않은 글자가 ${blanks.length}개 있어요 (0점 처리). 줄의 모든 칸을 채워 보세요.`;
+    } else if (L.type === 'box' && written.length > 1) {
       const worst = written.reduce((a, b) => (b.score < a.score ? b : a));
       tip = worst.score >= 90 ? '모든 글자가 고르게 예뻐요! 다음 문제에 도전해 보세요.'
         : `‘${worst.ch}’ 글자가 가장 어려웠어요 (${worst.score}점). 이 글자를 천천히 한 번 더 써 보세요.`;
@@ -662,6 +677,7 @@
   function applyCustom(v) {
     const t = v.replace(/\s+/g, ' ').trim().slice(0, 60);
     if (!t) return;
+    if (state.mode !== 'ko' && /[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(t)) { state.mode = 'ko'; toast('한글이 있어서 ‘한글’ 연습장으로 바꿨어요'); }
     state.custom[state.mode] = t; save(); rebuild();
   }
 
