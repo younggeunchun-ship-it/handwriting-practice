@@ -32,16 +32,16 @@
   const rect = (left, right, bottom, top) => ({ left, right, bottom, top });
   const LAYOUTS = {
     vertical: {
-      open:   { initial: rect(90, 470, 120, 780), vowel: [rect(590, 900, -60, 840)] },
-      closed: { initial: rect(90, 470, 360, 800), vowel: [rect(590, 900, 290, 840)] },
+      open:   { initial: rect(90, 480, 140, 780), vowel: [rect(630, 920, -20, 840)] },
+      closed: { initial: rect(90, 480, 380, 800), vowel: [rect(630, 920, 310, 840)] },
     },
     verticalWide: {
-      open:   { initial: rect(90, 420, 120, 780), vowel: [rect(540, 920, -60, 840)] },
-      closed: { initial: rect(90, 420, 360, 800), vowel: [rect(540, 920, 290, 840)] },
+      open:   { initial: rect(90, 430, 140, 780), vowel: [rect(580, 940, -20, 840)] },
+      closed: { initial: rect(90, 430, 380, 800), vowel: [rect(580, 940, 310, 840)] },
     },
     horizontal: {
-      open:   { initial: rect(170, 854, 450, 830), vowel: [rect(90, 934, -50, 330)] },
-      closed: { initial: rect(190, 834, 580, 830), vowel: [rect(90, 934, 290, 460)] },
+      open:   { initial: rect(170, 854, 460, 820), vowel: [rect(90, 934, 20, 360)] },
+      closed: { initial: rect(190, 834, 590, 830), vowel: [rect(90, 934, 320, 480)] },
     },
     mixed: {
       open:   { initial: rect(110, 560, 480, 830), vowel: [rect(90, 620, -40, 360), rect(740, 900, -60, 840)] },
@@ -52,8 +52,8 @@
       closed: { initial: rect(100, 470, 620, 830), vowel: [rect(80, 540, 290, 500), rect(640, 930, 290, 840)] },
     },
   };
-  const FINAL_AREA = rect(170, 854, -70, 170);
-  const WIDE_FINAL_AREA = rect(110, 914, -70, 170);
+  const FINAL_AREA = rect(170, 854, 10, 210);
+  const WIDE_FINAL_AREA = rect(110, 914, 10, 210);
 
   function fitMedians(medians, r, maxDistortion) {
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -178,7 +178,7 @@
 
     // Digits 0-9 (y in 0..100; works both in 123 boxes and inline with English)
     0: [arc(50, 50, 32, 46, -90, -445, 24)],
-    1: [[[32, 20], [52, 4], [52, 96]], [[30, 96], [74, 96]]],
+    1: [[[34, 18], [52, 4], [52, 96]]],
     2: [join(arc(48, 26, 28, 22, -165, 35, 14), [[20, 96], [82, 96]])],
     3: [join(arc(46, 26, 28, 22, -155, 90, 14), arc(48, 72, 30, 24, -90, 160, 14))],
     4: [[[64, 4], [18, 68], [84, 68]], [[64, 4], [64, 96]]],
