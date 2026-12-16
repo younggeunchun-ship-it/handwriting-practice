@@ -1,5 +1,5 @@
 // Offline support: app shell is network-first (so updates arrive), fonts are cache-first.
-const VERSION = 'ttobak-v4';
+const VERSION = 'ttobak-v5';
 const SHELL = [
   './', './index.html', './styles.css', './strokes.js', './app.js', './manifest.webmanifest',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',

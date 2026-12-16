@@ -621,7 +621,7 @@
     const chars = [];
     if (L.type === 'box') {
       for (const u of L.rows[0].units) {
-        const data = window.StrokeOrder.getStrokes(u.ch);
+        const data = window.StrokeOrder.getStrokes(u.ch, state.mode);
         if (!data) continue;
         chars.push(data.strokes.map((s) => mapStrokeToBox(data.kind, s, u.rect)));
       }
@@ -633,7 +633,7 @@
         const arr = Array.from(g.t);
         for (let ci = 0; ci < arr.length; ci++) {
           const ch = arr[ci];
-          const data = window.StrokeOrder.getStrokes(ch);
+          const data = window.StrokeOrder.getStrokes(ch, state.mode);
           if (!data) continue;
           const x0 = g.x + mctx.measureText(arr.slice(0, ci).join('')).width;
           const cw = mctx.measureText(ch).width;
@@ -646,11 +646,12 @@
     let t = 0;
     const badgeR = Math.max(7, Math.min(11, L.unit * 0.13));
     const speedPxPerMs = Math.max(0.14, L.unit * 0.0028);
+    const maxDur = state.mode === 'cursive' ? 1200 : 680;
     chars.forEach((charStrokes, ci) => {
       const placed = [];
       charStrokes.forEach((pts, si) => {
         const m = strokeMetrics(pts);
-        const dur = Math.max(260, Math.min(680, m.len / speedPxPerMs));
+        const dur = Math.max(260, Math.min(maxDur, m.len / speedPxPerMs));
         // Place badge slightly along the stroke and nudge if overlapping an earlier badge.
         let bx = pts[0][0], by = pts[0][1];
         const lead = pointAtDist(m, Math.min(badgeR * 0.9, m.len * 0.25));
@@ -798,10 +799,6 @@
   }
 
   function startOrder() {
-    if (state.mode === 'cursive') {
-      toast('필기체(Cursive)는 획순을 지원하지 않아요. 한글·English·123에서 써 보세요');
-      return;
-    }
     if (result) clearResult();
     const built = buildOrderTimeline();
     if (!built.items || !built.items.length) {
