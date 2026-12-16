@@ -347,6 +347,7 @@
     try { cvI.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     inkRect = cvI.getBoundingClientRect();
     if (result) clearResult();
+    if (order.active && order.playing) pauseOrder();
     if (tool === 'eraser') {
       erasing = { id: e.pointerId, changed: false, before: strokes.slice() };
       eraseAt(e);
@@ -418,6 +419,7 @@
   }
 
   function scoreSheet() {
+    if (order.active) stopOrder();
     if (!strokes.length) { toast('먼저 글씨를 써 주세요 ✍️'); return; }
     const sw = Math.ceil(W * K), sh = Math.ceil(H * K);
     const mk = () => { const c = document.createElement('canvas'); c.width = sw; c.height = sh; const x = c.getContext('2d'); x.scale(K, K); return [c, x]; };
@@ -552,9 +554,321 @@
 
   function clearResult() {
     result = null;
-    fx.clearRect(0, 0, W, H);
+    if (!order.active) fx.clearRect(0, 0, W, H);
     $('#result').classList.add('hidden');
   }
+
+  /* ───────────────────────── stroke order ───────────────────────── */
+  const order = { active: false, playing: false, showNums: true, speed: 1, items: [], elapsed: 0, total: 0, lastTs: 0, raf: 0 };
+
+  function strokeMetrics(pts) {
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) {
+      cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    }
+    return { pts, cum, len: cum[cum.length - 1] };
+  }
+
+  function pointAtDist(m, d) {
+    const { pts, cum, len } = m;
+    if (d <= 0 || len === 0) {
+      const a = pts[0], b = pts[1] || a;
+      return { x: a[0], y: a[1], ang: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+    }
+    if (d >= len) {
+      const a = pts[pts.length - 2] || pts[0], b = pts[pts.length - 1];
+      return { x: b[0], y: b[1], ang: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+    }
+    let i = 1;
+    while (i < cum.length - 1 && cum[i] < d) i++;
+    const segLen = cum[i] - cum[i - 1] || 1;
+    const t = (d - cum[i - 1]) / segLen;
+    const a = pts[i - 1], b = pts[i];
+    return {
+      x: a[0] + (b[0] - a[0]) * t,
+      y: a[1] + (b[1] - a[1]) * t,
+      ang: Math.atan2(b[1] - a[1], b[0] - a[0]),
+    };
+  }
+
+  function mapStrokeToBox(kind, stroke, r) {
+    if (kind === 'hangul') {
+      const pad = r.w * 0.13, iw = r.w - pad * 2, ih = r.h - pad * 2;
+      return stroke.map(([x, y]) => [
+        r.x + pad + (x / 1024) * iw,
+        r.y + pad + ((900 - y) / 1024) * ih,
+      ]);
+    }
+    const padX = r.w * 0.18, padY = r.h * 0.16, iw = r.w - padX * 2, ih = r.h - padY * 2;
+    return stroke.map(([x, y]) => [
+      r.x + padX + (x / 100) * iw,
+      r.y + padY + (Math.min(y, 115) / 100) * ih,
+    ]);
+  }
+
+  function mapStrokeToLine(stroke, x0, cw, guide) {
+    const mx0 = x0 + cw * 0.08, mw = cw * 0.84;
+    const mapY = (y) => {
+      if (y <= 50) return guide.capY + (y / 50) * (guide.midY - guide.capY);
+      if (y <= 100) return guide.midY + ((y - 50) / 50) * (guide.baseY - guide.midY);
+      return guide.baseY + ((y - 100) / 35) * (guide.descY - guide.baseY);
+    };
+    return stroke.map(([x, y]) => [mx0 + (x / 100) * mw, mapY(y)]);
+  }
+
+  function buildOrderTimeline() {
+    if (!L || !window.StrokeOrder) return [];
+    const chars = [];
+    if (L.type === 'box') {
+      for (const u of L.rows[0].units) {
+        const data = window.StrokeOrder.getStrokes(u.ch);
+        if (!data) continue;
+        chars.push(data.strokes.map((s) => mapStrokeToBox(data.kind, s, u.rect)));
+      }
+    } else {
+      mctx.font = fontStr(L.fs);
+      const rowGlyphs = L.glyphs.filter((g) => g.row === 0);
+      rowGlyphs.forEach((g, li) => {
+        const guide = L.guides[li];
+        const arr = Array.from(g.t);
+        for (let ci = 0; ci < arr.length; ci++) {
+          const ch = arr[ci];
+          const data = window.StrokeOrder.getStrokes(ch);
+          if (!data) continue;
+          const x0 = g.x + mctx.measureText(arr.slice(0, ci).join('')).width;
+          const cw = mctx.measureText(ch).width;
+          chars.push(data.strokes.map((s) => mapStrokeToLine(s, x0, cw, guide)));
+        }
+      });
+    }
+
+    const items = [];
+    let t = 0;
+    const badgeR = Math.max(7, Math.min(11, L.unit * 0.13));
+    const speedPxPerMs = Math.max(0.14, L.unit * 0.0028);
+    chars.forEach((charStrokes, ci) => {
+      const placed = [];
+      charStrokes.forEach((pts, si) => {
+        const m = strokeMetrics(pts);
+        const dur = Math.max(260, Math.min(680, m.len / speedPxPerMs));
+        // Place badge slightly along the stroke and nudge if overlapping an earlier badge.
+        let bx = pts[0][0], by = pts[0][1];
+        const lead = pointAtDist(m, Math.min(badgeR * 0.9, m.len * 0.25));
+        bx = lead.x; by = lead.y;
+        for (const prev of placed) {
+          if (Math.hypot(bx - prev.x, by - prev.y) < badgeR * 1.9) {
+            const p2 = pointAtDist(m, Math.min(badgeR * 2.4, m.len * 0.45));
+            bx = p2.x; by = p2.y;
+          }
+        }
+        placed.push({ x: bx, y: by });
+        items.push({ ci, num: si + 1, m, start: t, dur, bx, by });
+        t += dur + 130;
+      });
+      t += 160;
+    });
+    return { items, total: Math.max(1, t - 160), badgeR };
+  }
+
+  function drawPartialPath(ctx, m, dist) {
+    const { pts, cum } = m;
+    if (pts.length < 2 || dist <= 0) return;
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) {
+      if (cum[i] <= dist) {
+        ctx.lineTo(pts[i][0], pts[i][1]);
+      } else {
+        const p = pointAtDist(m, dist);
+        ctx.lineTo(p.x, p.y);
+        break;
+      }
+    }
+    ctx.stroke();
+  }
+
+  function drawArrow(ctx, x, y, ang, size, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(ang);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(size * 0.65, 0);
+    ctx.lineTo(-size * 0.55, -size * 0.48);
+    ctx.lineTo(-size * 0.3, 0);
+    ctx.lineTo(-size * 0.55, size * 0.48);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawBadge(ctx, x, y, num, r, bg) {
+    ctx.save();
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#fff';
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.font = `700 ${Math.round(r * 1.18)}px -apple-system, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(num), x, y + 0.5);
+    ctx.restore();
+  }
+
+  function drawOrderFrame() {
+    fx.clearRect(0, 0, W, H);
+    if (!order.active || !order.items.length) return;
+    const sw = Math.max(2.5, Math.min(7, L.unit * 0.055));
+    const r = order.badgeR;
+    const finished = order.elapsed >= order.total;
+
+    fx.save();
+    fx.lineCap = 'round';
+    fx.lineJoin = 'round';
+
+    // 1) Faint dashed guide paths + arrowheads for static/upcoming strokes when numbers are on
+    if (order.showNums) {
+      fx.strokeStyle = 'rgba(42, 157, 143, 0.28)';
+      fx.lineWidth = Math.max(1.8, sw * 0.55);
+      fx.setLineDash([4, 4]);
+      for (const it of order.items) {
+        if (order.elapsed < it.start || finished) {
+          drawPartialPath(fx, it.m, it.m.len);
+        }
+      }
+      fx.setLineDash([]);
+    }
+
+    // 2) Completed & active strokes
+    let activeItem = null;
+    for (const it of order.items) {
+      if (order.elapsed >= it.start + it.dur) {
+        fx.strokeStyle = finished ? 'rgba(42, 157, 143, 0.42)' : 'rgba(42, 157, 143, 0.62)';
+        fx.lineWidth = sw;
+        drawPartialPath(fx, it.m, it.m.len);
+        const endPt = pointAtDist(it.m, it.m.len);
+        drawArrow(fx, endPt.x, endPt.y, endPt.ang, Math.max(7, sw * 1.6), 'rgba(42, 157, 143, 0.78)');
+      } else if (order.elapsed >= it.start) {
+        activeItem = it;
+        const p = Math.min(1, (order.elapsed - it.start) / it.dur);
+        const dist = it.m.len * p;
+        fx.strokeStyle = '#ef6c4a';
+        fx.lineWidth = sw * 1.25;
+        drawPartialPath(fx, it.m, dist);
+        const tip = pointAtDist(it.m, dist);
+        // Glowing pen tip
+        fx.fillStyle = 'rgba(239, 108, 74, 0.25)';
+        fx.beginPath(); fx.arc(tip.x, tip.y, sw * 2.1, 0, Math.PI * 2); fx.fill();
+        drawArrow(fx, tip.x, tip.y, tip.ang, Math.max(9, sw * 2.1), '#ef6c4a');
+      }
+    }
+
+    // 3) Number badges (drawn on top so they stay legible)
+    if (order.showNums) {
+      for (const it of order.items) {
+        if (it === activeItem) continue;
+        const done = order.elapsed >= it.start + it.dur;
+        drawBadge(fx, it.bx, it.by, it.num, r, done ? '#2a9d8f' : 'rgba(125, 134, 154, 0.78)');
+      }
+    }
+    if (activeItem) {
+      drawBadge(fx, activeItem.bx, activeItem.by, activeItem.num, r * 1.15, '#ef6c4a');
+    }
+    fx.restore();
+  }
+
+  function tickOrder(ts) {
+    if (!order.playing) return;
+    const dt = order.lastTs ? Math.min(100, ts - order.lastTs) : 0;
+    order.lastTs = ts;
+    order.elapsed += dt * order.speed;
+    if (order.elapsed >= order.total) {
+      order.elapsed = order.total;
+      order.playing = false;
+      drawOrderFrame();
+      updateOrderUI();
+      return;
+    }
+    drawOrderFrame();
+    order.raf = requestAnimationFrame(tickOrder);
+  }
+
+  function startOrder() {
+    if (state.mode === 'cursive') {
+      toast('필기체(Cursive)는 획순을 지원하지 않아요. 한글·English·123에서 써 보세요');
+      return;
+    }
+    if (result) clearResult();
+    const built = buildOrderTimeline();
+    if (!built.items || !built.items.length) {
+      toast('이 글자의 획순 데이터가 없어요');
+      return;
+    }
+    cancelAnimationFrame(order.raf);
+    order.active = true;
+    order.playing = true;
+    order.items = built.items;
+    order.total = built.total;
+    order.badgeR = built.badgeR;
+    order.elapsed = 0;
+    order.lastTs = 0;
+    drawOrderFrame();
+    updateOrderUI();
+    updateUI();
+    order.raf = requestAnimationFrame(tickOrder);
+  }
+
+  function pauseOrder() {
+    order.playing = false;
+    cancelAnimationFrame(order.raf);
+    drawOrderFrame();
+    updateOrderUI();
+  }
+
+  function resumeOrder() {
+    if (!order.active) { startOrder(); return; }
+    if (order.elapsed >= order.total) order.elapsed = 0;
+    order.playing = true;
+    order.lastTs = 0;
+    updateOrderUI();
+    order.raf = requestAnimationFrame(tickOrder);
+  }
+
+  function stopOrder() {
+    order.active = false;
+    order.playing = false;
+    cancelAnimationFrame(order.raf);
+    if (!result) fx.clearRect(0, 0, W, H);
+    updateOrderUI();
+    updateUI();
+  }
+
+  function updateOrderUI() {
+    const bar = $('#orderBar');
+    bar.classList.toggle('hidden', !order.active);
+    $('#orderBtn').classList.toggle('on', order.active);
+    const playBtn = bar.querySelector('[data-o="play"]');
+    if (playBtn) playBtn.textContent = order.playing ? '⏸ 일시정지' : (order.elapsed >= order.total ? '▶ 다시 재생' : '▶ 계속');
+    const numsBtn = bar.querySelector('[data-o="nums"]');
+    if (numsBtn) numsBtn.classList.toggle('on', order.showNums);
+    const spdBtn = bar.querySelector('[data-o="speed"]');
+    if (spdBtn) spdBtn.textContent = order.speed < 1 ? '0.6× 느리게' : '1× 보통';
+  }
+
+  $('#orderBtn').onclick = () => { if (order.active) stopOrder(); else startOrder(); };
+  $('#orderBar').addEventListener('click', (e) => {
+    const act = e.target.closest('button')?.dataset.o;
+    if (!act) return;
+    if (act === 'play') { if (order.playing) pauseOrder(); else resumeOrder(); }
+    if (act === 'replay') { order.elapsed = 0; resumeOrder(); }
+    if (act === 'nums') { order.showNums = !order.showNums; drawOrderFrame(); updateOrderUI(); }
+    if (act === 'speed') { order.speed = order.speed < 1 ? 1 : 0.6; updateOrderUI(); }
+    if (act === 'close') stopOrder();
+  });
 
   /* ───────────────────────── history ───────────────────────── */
   function recordHistory(score) {
@@ -606,6 +920,7 @@
     document.querySelectorAll('#toolSeg button').forEach((b) => b.classList.toggle('on', b.dataset.tool === tool));
     document.querySelectorAll('#thickSeg button').forEach((b) => b.classList.toggle('on', +b.dataset.w === state.thick));
     $('#penOnlyBtn').classList.toggle('on', !!state.penOnly);
+    $('#orderBtn').classList.toggle('on', order.active);
     $('#undoBtn').disabled = !undoStack.length;
     $('#redoBtn').disabled = !redoStack.length;
     $('#clearBtn').disabled = !strokes.length;
@@ -615,6 +930,7 @@
   async function rebuild(keepNote) {
     const token = ++buildToken;
     const text = curText();
+    if (order.active) stopOrder();
     $('#loading').classList.remove('hide');
     await ensureFont(text);
     if (token !== buildToken) return;

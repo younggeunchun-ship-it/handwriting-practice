@@ -52,6 +52,7 @@
         <button id="undoBtn" class="icon" aria-label="실행 취소">↶</button>
         <button id="redoBtn" class="icon" aria-label="다시 실행">↷</button>
         <button id="clearBtn" class="icon" aria-label="모두 지우기">🗑</button>
+        <button id="orderBtn" class="toggle" title="글자 획순 애니메이션과 번호 보기">▶ 획순</button>
         <button id="scoreBtn" class="primary">채점하기</button>
       </div>
     </div>
@@ -61,6 +62,13 @@
       <canvas id="cvInk"></canvas>
       <canvas id="cvFx"></canvas>
       <div id="loading">글꼴 불러오는 중…</div>
+      <div id="orderBar" class="order-bar hidden" aria-label="획순 제어">
+        <button data-o="play" class="primary">⏸ 일시정지</button>
+        <button data-o="replay">↺ 다시</button>
+        <button data-o="nums" class="toggle">① 번호</button>
+        <button data-o="speed">1× 속도</button>
+        <button data-o="close" class="icon" aria-label="획순 닫기">✕</button>
+      </div>
       <section id="result" class="result hidden" aria-live="polite"></section>
     </main>
 
@@ -83,6 +91,7 @@
       </form>
     </dialog>
   </div>
+  <script src="strokes.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
