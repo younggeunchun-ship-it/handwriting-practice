@@ -606,14 +606,19 @@
     ]);
   }
 
-  function mapStrokeToLine(stroke, x0, cw, guide) {
-    const mx0 = x0 + cw * 0.08, mw = cw * 0.84;
+  function mapStrokeToLine(stroke, x0, cw, guide, isCursive) {
+    const mx0 = isCursive ? x0 : x0 + cw * 0.08;
+    const mw = isCursive ? cw : cw * 0.84;
     const mapY = (y) => {
       if (y <= 50) return guide.capY + (y / 50) * (guide.midY - guide.capY);
       if (y <= 100) return guide.midY + ((y - 50) / 50) * (guide.baseY - guide.midY);
       return guide.baseY + ((y - 100) / 35) * (guide.descY - guide.baseY);
     };
-    return stroke.map(([x, y]) => [mx0 + (x / 100) * mw, mapY(y)]);
+    return stroke.map(([x, y]) => {
+      const py = mapY(y);
+      const slant = isCursive ? (guide.baseY - py) * 0.12 : 0;
+      return [mx0 + (x / 100) * mw + slant, py];
+    });
   }
 
   function buildOrderTimeline() {
@@ -627,6 +632,7 @@
       }
     } else {
       mctx.font = fontStr(L.fs);
+      const isCursive = state.mode === 'cursive';
       const rowGlyphs = L.glyphs.filter((g) => g.row === 0);
       rowGlyphs.forEach((g, li) => {
         const guide = L.guides[li];
@@ -636,8 +642,9 @@
           const data = window.StrokeOrder.getStrokes(ch, state.mode);
           if (!data) continue;
           const x0 = g.x + mctx.measureText(arr.slice(0, ci).join('')).width;
-          const cw = mctx.measureText(ch).width;
-          chars.push(data.strokes.map((s) => mapStrokeToLine(s, x0, cw, guide)));
+          const x1 = g.x + mctx.measureText(arr.slice(0, ci + 1).join('')).width;
+          const cw = Math.max(1, x1 - x0);
+          chars.push(data.strokes.map((s) => mapStrokeToLine(s, x0, cw, guide, isCursive)));
         }
       });
     }
