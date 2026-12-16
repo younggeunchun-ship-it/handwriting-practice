@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>또박또박 손글씨</title>
+  <meta name="description" content="iPad와 Apple Pencil로 하는 손글씨 연습장 — 따라 쓰기와 정확도 채점">
+  <meta name="theme-color" content="#f6f1e7">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="또박또박">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Andika&family=Gowun+Dodum&family=Nanum+Myeongjo&family=Nanum+Pen+Script&family=Playwrite+US+Trad&display=swap">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <header class="top">
+      <div class="brand"><img src="icons/icon-192.png" alt=""><span>또박또박</span></div>
+      <nav class="seg" id="modeSeg" aria-label="연습 종류"></nav>
+      <div class="stats" id="stats"></div>
+    </header>
+
+    <div class="bar">
+      <div class="group">
+        <select id="setSel" aria-label="연습 세트"></select>
+        <div class="nav">
+          <button id="prevBtn" class="icon" aria-label="이전">‹</button>
+          <div class="title"><span id="itemTitle"></span><small id="itemSub"></small></div>
+          <button id="nextBtn" class="icon" aria-label="다음">›</button>
+        </div>
+        <button id="randBtn" class="icon" aria-label="무작위">🎲</button>
+        <button id="customBtn">✏️ 직접 입력</button>
+        <select id="fontSel" aria-label="글꼴"></select>
+      </div>
+      <div class="group">
+        <div class="seg small" id="toolSeg">
+          <button data-tool="pen">✒️ 펜</button>
+          <button data-tool="eraser">🧽 지우개</button>
+        </div>
+        <div class="seg small" id="thickSeg" aria-label="굵기">
+          <button data-w="0" aria-label="가늘게"><i style="--d:5px"></i></button>
+          <button data-w="1" aria-label="보통"><i style="--d:8px"></i></button>
+          <button data-w="2" aria-label="굵게"><i style="--d:12px"></i></button>
+        </div>
+        <button id="penOnlyBtn" class="toggle" title="Apple Pencil만 인식하고 손바닥·손가락 터치는 무시">✋ 손가락 무시</button>
+        <button id="undoBtn" class="icon" aria-label="실행 취소">↶</button>
+        <button id="redoBtn" class="icon" aria-label="다시 실행">↷</button>
+        <button id="clearBtn" class="icon" aria-label="모두 지우기">🗑</button>
+        <button id="scoreBtn" class="primary">채점하기</button>
+      </div>
+    </div>
+
+    <main id="board">
+      <canvas id="cvGuide"></canvas>
+      <canvas id="cvInk"></canvas>
+      <canvas id="cvFx"></canvas>
+      <div id="loading">글꼴 불러오는 중…</div>
+      <section id="result" class="result hidden" aria-live="polite"></section>
+    </main>
+
+    <div id="toast" role="status"></div>
+
+    <div id="installTip" class="install hidden">
+      <span>📲 Safari 아래쪽 <b>공유 버튼</b> → <b>홈 화면에 추가</b>를 누르면 앱으로 설치돼요</span>
+      <button id="installClose" class="icon" aria-label="닫기">✕</button>
+    </div>
+
+    <dialog id="customDlg">
+      <form method="dialog">
+        <h3>직접 입력</h3>
+        <p>연습하고 싶은 단어나 문장을 적어 주세요 (최대 60자)</p>
+        <textarea id="customText" rows="3" maxlength="60" placeholder="예: 오늘도 힘내자"></textarea>
+        <div class="dlg-actions">
+          <button value="cancel">취소</button>
+          <button value="ok" class="primary">연습하기</button>
+        </div>
+      </form>
+    </dialog>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
